@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3Dライフゲーム・シミュレータ (3D Cellular Automaton)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #07090f;
+            color: #e2e8f0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.8);
+        }
+        /* スライダー装飾 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: rgba(51, 65, 85, 0.8);
+            height: 6px;
+            border-radius: 999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+            transition: transform 0.1s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        .glass-panel {
+            background: rgba(13, 19, 33, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D 描画キャンバスコンテナ -->
+    <div id="canvas-container"></div>
+
+    <!-- 左上: タイトル & ステータスHUD -->
+    <div class="fixed top-3 left-3 sm:top-5 sm:left-5 z-10 pointer-events-none flex flex-col gap-2 max-w-[calc(100vw-6rem)]">
+        <div class="glass-panel rounded-2xl px-4 py-3 pointer-events-auto">
+            <div class="flex items-center gap-2.5">
+                <div class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse shadow-[0_0_8px_#38bdf8]"></div>
+                <h1 class="text-sm sm:text-base font-bold tracking-wide text-slate-100">3D ライフゲーム</h1>
+                <span id="rule-badge" class="text-[11px] font-mono bg-sky-500/20 text-sky-300 border border-sky-400/30 px-2 py-0.5 rounded-full">
+                    B5 / S4,5
+                </span>
+            </div>
+            <p id="rule-desc" class="text-[11px] text-slate-400 mt-1 line-clamp-1">
+                Carter Bays考案の古典的3Dグライダー出現ルール
+            </p>
+            <div class="grid grid-cols-3 gap-2 mt-2.5 pt-2 border-t border-slate-700/60 text-center">
+                <div>
+                    <div class="text-[10px] text-slate-400">世代 (Gen)</div>
+                    <div id="stat-gen" class="text-xs sm:text-sm font-mono font-bold text-slate-100">0</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">生存セル</div>
+                    <div id="stat-alive" class="text-xs sm:text-sm font-mono font-bold text-emerald-400">0</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">空間サイズ</div>
+                    <div id="stat-size" class="text-xs sm:text-sm font-mono font-bold text-sky-300">24³</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右上: コントロールパネル開閉ボタン (モバイル・省スペース用) -->
+    <button id="toggle-panel-btn" class="fixed top-3 right-3 sm:top-5 sm:right-5 z-20 glass-panel hover:bg-slate-800/90 text-slate-200 p-3 rounded-2xl transition flex items-center gap-2 text-xs font-medium cursor-pointer" title="設定パネルの表示切替">
+        <svg id="icon-settings" class="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+        </svg>
+        <span class="hidden sm:inline">設定・ルール</span>
+    </button>
+
+    <!-- 右側: 設定・ルール・初期配置ドロワー -->
+    <aside id="control-panel" class="fixed top-16 right-3 sm:top-20 sm:right-5 z-10 w-[calc(100vw-1.5rem)] sm:w-80 max-h-[calc(100vh-11rem)] overflow-y-auto glass-panel rounded-2xl p-4 transition-all duration-300 flex flex-col gap-4">
+        
+        <!-- ルールプリセット選択 -->
+        <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">ルールセット (26近傍)</label>
+            <select id="rule-select" class="w-full bg-slate-900/90 border border-slate-700 text-slate-100 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:border-sky-400 transition cursor-pointer">
+                <option value="life4555">Life 4555 (B5 / S4,5) - 3Dグライダー</option>
+                <option value="life5766">Life 5766 (B6 / S5,6,7) - 結晶・グライダー</option>
+                <option value="crystal">Crystal Growth (B1,3 / S1..6) - 雪の結晶成長</option>
+                <option value="amoeba">3D Amoeba (B5..7 / S5..8) - 有機的アメーバ</option>
+                <option value="brain">3D Brain (B2 / Sなし / 減衰3状態) - 神経パルス</option>
+                <option value="custom">カスタムルール (手動編集)</option>
+            </select>
+        </div>
+
+        <!-- カスタムルール詳細設定（折りたたみ可能） -->
+        <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2.5">
+            <button id="toggle-custom-btn" class="w-full flex items-center justify-between text-xs font-medium text-slate-300 hover:text-sky-300 transition py-0.5 cursor-pointer">
+                <span>近傍条件の詳細 (0〜26個)</span>
+                <svg id="custom-chevron" class="w-4 h-4 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                </svg>
+            </button>
+            <div id="custom-rules-box" class="hidden mt-2.5 pt-2 border-t border-slate-800 space-y-2.5">
+                <div>
+                    <div class="text-[11px] text-emerald-400 font-medium mb-1">誕生条件 (Birth): 周囲の生存数</div>
+                    <div id="birth-grid" class="grid grid-cols-9 gap-1"></div>
+                </div>
+                <div>
+                    <div class="text-[11px] text-sky-400 font-medium mb-1">生存条件 (Survival): 周囲の生存数</div>
+                    <div id="survival-grid" class="grid grid-cols-9 gap-1"></div>
+                </div>
+                <div class="flex items-center justify-between pt-1">
+                    <span class="text-[11px] text-amber-400">減衰状態 (3状態モード)</span>
+                    <input type="checkbox" id="decay-mode-check" class="rounded bg-slate-800 border-slate-600 text-sky-500 focus:ring-0 cursor-pointer">
+                </div>
+            </div>
+        </div>
+
+        <!-- 初期パターン配置 -->
+        <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">初期パターン配置</label>
+            <div class="grid grid-cols-2 gap-1.5">
+                <button data-pattern="glider" class="pattern-btn bg-slate-800/80 hover:bg-sky-600/30 hover:border-sky-400/50 border border-slate-700 text-slate-200 text-[11px] font-medium py-2 px-2.5 rounded-xl transition text-left flex items-center gap-1.5 cursor-pointer">
+                    <span>🚀</span> 3Dグライダー
+                </button>
+                <button data-pattern="oscillator" class="pattern-btn bg-slate-800/80 hover:bg-sky-600/30 hover:border-sky-400/50 border border-slate-700 text-slate-200 text-[11px] font-medium py-2 px-2.5 rounded-xl transition text-left flex items-center gap-1.5 cursor-pointer">
+                    <span>💫</span> 3D振動子
+                </button>
+                <button data-pattern="seed" class="pattern-btn bg-slate-800/80 hover:bg-sky-600/30 hover:border-sky-400/50 border border-slate-700 text-slate-200 text-[11px] font-medium py-2 px-2.5 rounded-xl transition text-left flex items-center gap-1.5 cursor-pointer">
+                    <span>❄️</span> 中心シード (結晶)
+                </button>
+                <button data-pattern="random_low" class="pattern-btn bg-slate-800/80 hover:bg-sky-600/30 hover:border-sky-400/50 border border-slate-700 text-slate-200 text-[11px] font-medium py-2 px-2.5 rounded-xl transition text-left flex items-center gap-1.5 cursor-pointer">
+                    <span>🎲</span> ランダム (低密度)
+                </button>
+                <button data-pattern="random_med" class="pattern-btn bg-slate-800/80 hover:bg-sky-600/30 hover:border-sky-400/50 border border-slate-700 text-slate-200 text-[11px] font-medium py-2 px-2.5 rounded-xl transition text-left flex items-center gap-1.5 cursor-pointer">
+                    <span>🌌</span> ランダム (中密度)
+                </button>
+                <button data-pattern="clear" class="pattern-btn bg-rose-950/50 hover:bg-rose-800/40 hover:border-rose-400/50 border border-rose-800/50 text-rose-200 text-[11px] font-medium py-2 px-2.5 rounded-xl transition text-left flex items-center gap-1.5 cursor-pointer">
+                    <span>🗑️</span> 全消去 (クリア)
+                </button>
+            </div>
+        </div>
+
+        <!-- シミュレーション環境設定 -->
+        <div class="space-y-3 pt-1 border-t border-slate-800">
+            <!-- 速度スライダー -->
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-400">進化スピード</span>
+                    <span id="speed-label" class="font-mono text-sky-300">6 世代/秒</span>
+                </div>
+                <input type="range" id="speed-slider" min="1" max="30" value="6" class="w-full">
+            </div>
+
+            <!-- カラーテーマ & グリッドサイズ -->
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">カラーテーマ</label>
+                    <select id="color-theme" class="w-full bg-slate-900/90 border border-slate-700 text-slate-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none cursor-pointer">
+                        <option value="depth">中心距離グラデ</option>
+                        <option value="age">世代・年齢ヒート</option>
+                        <option value="neon">サイバーネオン</option>
+                        <option value="emerald">エメラルド結晶</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] text-slate-400 mb-1">グリッドサイズ</label>
+                    <select id="grid-size-select" class="w-full bg-slate-900/90 border border-slate-700 text-slate-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none cursor-pointer">
+                        <option value="20">20 × 20 × 20</option>
+                        <option value="24" selected>24 × 24 × 24</option>
+                        <option value="30">30 × 30 × 30</option>
+                        <option value="36">36 × 36 × 36</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- トグルスイッチ群 -->
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button id="boundary-toggle" class="bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 rounded-xl py-2 px-2.5 text-[11px] font-medium text-slate-200 flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <span id="boundary-dot" class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                    <span id="boundary-text">境界: ループ</span>
+                </button>
+                <button id="autorotate-toggle" class="bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 rounded-xl py-2 px-2.5 text-[11px] font-medium text-sky-200 flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <span id="autorotate-dot" class="w-2 h-2 rounded-full bg-sky-400"></span>
+                    <span>カメラ自動回転</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 下部中央: メイン再生コントロールバー -->
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-10 w-[calc(100vw-1.5rem)] max-w-md">
+        <div class="glass-panel rounded-2xl p-2 flex items-center justify-between gap-2">
+            <!-- 再生 / 一時停止 -->
+            <button id="play-pause-btn" class="flex-1 bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-bold text-xs sm:text-sm py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25 cursor-pointer">
+                <svg id="icon-pause" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                </svg>
+                <svg id="icon-play" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span id="play-pause-text">一時停止</span>
+            </button>
+
+            <!-- 1ステップ進む -->
+            <button id="step-btn" class="bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-slate-200 font-medium text-xs sm:text-sm py-2.5 px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer" title="1世代だけ進める">
+                <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/>
+                </svg>
+                <span>1ステップ</span>
+            </button>
+
+            <!-- リセット / 再生成 -->
+            <button id="reset-btn" class="bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-slate-200 font-medium text-xs sm:text-sm py-2.5 px-3.5 rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer" title="現在のパターンでリセット">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span class="hidden sm:inline">リセット</span>
+            </button>
+        </div>
+        <div class="text-center mt-1.5 text-[10px] text-slate-400/80 pointer-events-none">
+            ドラッグで360°回転 / スクロール・ピンチで拡大縮小
+        </div>
+    </div>
+
+    <!-- トースト通知 (alert代替) -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 border border-sky-400/40 text-sky-200 text-xs px-4 py-2 rounded-full shadow-xl opacity-0 pointer-events-none transition-opacity duration-300">
+        通知メッセージ
+    </div>
+
+    <script>
+        /**
+         * 3D ライフゲーム・シミュレータ (Three.js InstancedMesh)
+         */
+        window.addEventListener('load', () => {
+            // ==========================================
+            // 1. ルール定義 & シミュレーション状態
+            // ==========================================
+            const RULE_PRESETS = {
+                life4555: {
+                    name: 'Life 4555',
+                    badge: 'B5 / S4,5',
+                    desc: 'Carter Bays考案の古典的3Dグライダー出現ルール',
+                    birth: [5],
+                    survival: [4, 5],
+                    decay: false
+                },
+                life5766: {
+                    name: 'Life 5766',
+                    badge: 'B6 / S5,6,7',
+                    desc: '安定した構造物と斜め移動グライダーが生まれる高密度ルール',
+                    birth: [6],
+                    survival: [5, 6, 7],
+                    decay: false
+                },
+                crystal: {
+                    name: 'Crystal Growth',
+                    badge: 'B1,3 / S1..6',
+                    desc: '中心シードから雪の結晶やサンゴのように対称成長するルール',
+                    birth: [1, 3],
+                    survival: [1, 2, 3, 4, 5, 6],
+                    decay: false
+                },
+                amoeba: {
+                    name: '3D Amoeba',
+                    badge: 'B5..7 / S5..8',
+                    desc: '有機的な細胞塊のようにうねる3Dアメーバ・オートマトン',
+                    birth: [5, 6, 7],
+                    survival: [5, 6, 7, 8],
+                    decay: false
+                },
+                brain: {
+                    name: '3D Brain',
+                    badge: 'B2 / Sなし (減衰)',
+                    desc: '生きているセルが次の世代で減衰状態になる神経パルス伝播ルール',
+                    birth: [2],
+                    survival: [],
+                    decay: true
+                }
+            };
+
+            const state = {
+                gridSize: 24,
+                isRunning: true,
+                fps: 6,
+                wrapBoundary: true, // true: トーラスループ, false: 壁
+                autoRotate: true,
+                colorTheme: 'depth',
+                currentRuleKey: 'life4555',
+                currentPattern: 'glider',
+                birthSet: new Set([5]),
+                survivalSet: new Set([4, 5]),
+                decayMode: false,
+                generation: 0,
+                aliveCount: 0,
+                // 0: 死, 1: 生, 2: 減衰状態(Brainモード用)
+                grid: null,
+                nextGrid: null,
+                // セルの生存年齢（連続生存世代数）
+                ageGrid: null
+            };
+
+            // ==========================================
+            // 2. Three.js シーン初期化
+            // ==========================================
+            const container = document.getElementById('canvas-container');
+            const scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x07090f, 0.014);
+
+            const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 500);
+            camera.position.set(34, 28, 38);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.15;
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls (マウス・タッチ操作)
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.autoRotate = state.autoRotate;
+            controls.autoRotateSpeed = 1.2;
+            controls.minDistance = 10;
+            controls.maxDistance = 120;
+
+            // ライティング（立体感を際立たせる3点照明）
+            const ambientLight = new THREE.AmbientLight(0x334155, 1.3);
+            scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.2);
+            dirLight1.position.set(30, 50, 40);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 0.7);
+            dirLight2.position.set(-40, -20, -30);
+            scene.add(dirLight2);
+
+            const pointLight = new THREE.PointLight(0xf472b6, 0.6, 80);
+            pointLight.position.set(0, 0, 0);
+            scene.add(pointLight);
+
+            // グリッド外枠ワイヤーフレームとボクセル InstancedMesh
+            let boundingBoxHelper = null;
+            let instancedMesh = null;
+            const dummy = new THREE.Object3D();
+            const colorHelper = new THREE.Color();
+
+            // 少し隙間を持たせたボクセルジオメトリ
+            const boxGeometry = new THREE.BoxGeometry(0.84, 0.84, 0.84);
+            const boxMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.28,
+                metalness: 0.15
+            });
+
+            function initGridResources(size) {
+                state.gridSize = size;
+                const total = size * size * size;
+                state.grid = new Uint8Array(total);
+                state.nextGrid = new Uint8Array(total);
+                state.ageGrid = new Uint16Array(total);
+
+                // 古いメッシュの破棄
+                if (instancedMesh) {
+                    scene.remove(instancedMesh);
+                    instancedMesh.dispose();
+                }
+                if (boundingBoxHelper) {
+                    scene.remove(boundingBoxHelper);
+                    boundingBoxHelper.geometry.dispose();
+                    boundingBoxHelper.material.dispose();
+                }
+
+                // InstancedMesh 作成
+                instancedMesh = new THREE.InstancedMesh(boxGeometry, boxMaterial, total);
+                instancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+                // 初期カラーバッファ確保
+                const colors = new Float32Array(total * 3);
+                instancedMesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
+                instancedMesh.count = 0;
+                scene.add(instancedMesh);
+
+                // 境界ボックスのワイヤーフレーム
+                const boxGeo = new THREE.BoxGeometry(size, size, size);
+                const edges = new THREE.EdgesGeometry(boxGeo);
+                boundingBoxHelper = new THREE.LineSegments(
+                    edges,
+                    new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 })
+                );
+                scene.add(boundingBoxHelper);
+
+                // カメラ距離の自動調整
+                const dist = size * 1.85;
+                camera.position.set(dist * 0.85, dist * 0.65, dist * 0.95);
+                controls.target.set(0, 0, 0);
+                controls.update();
+
+                document.getElementById('stat-size').textContent = `${size}³`;
+            }
+
+            // ==========================================
+            // 3. 3Dセル座標ユーティリティ & パターン生成
+            // ==========================================
+            function getIndex(x, y, z, size = state.gridSize) {
+                return x + y * size + z * size * size;
+            }
+
+            function setCell(x, y, z, val = 1) {
+                const s = state.gridSize;
+                const wx = ((x % s) + s) % s;
+                const wy = ((y % s) + s) % s;
+                const wz = ((z % s) + s) % s;
+                const idx = getIndex(wx, wy, wz, s);
+                state.grid[idx] = val;
+                state.ageGrid[idx] = val > 0 ? 1 : 0;
+            }
+
+            function loadPattern(patternType) {
+                state.currentPattern = patternType;
+                const s = state.gridSize;
+                const mid = Math.floor(s / 2);
+                state.grid.fill(0);
+                state.ageGrid.fill(0);
+                state.generation = 0;
+
+                if (patternType === 'glider') {
+                    // Life 4555 に自動で切り替えると確実に飛ぶ
+                    if (state.currentRuleKey !== 'life4555' && state.currentRuleKey !== 'life5766') {
+                        applyRulePreset('life4555');
+                        showToast('3Dグライダー用にルールを「Life 4555」に設定しました');
+                    }
+                    // Carter Bays 3D Glider (10セル構成の斜め移動体)
+                    // 複数配置して空間を飛び交わせる
+                    const offsets = [
+                        [-4, -4, -4],
+                        [3, 2, -3]
+                    ];
+                    const gliderCells = [
+                        [0, 1, 0], [1, 1, 0], [2, 1, 0],
+                        [0, 2, 1], [2, 2, 1],
+                        [1, 0, 1], [1, 2, 2],
+                        [0, 1, 2], [2, 1, 2], [1, 1, 3]
+                    ];
+                    offsets.forEach(([ox, oy, oz]) => {
+                        gliderCells.forEach(([dx, dy, dz]) => {
+                            setCell(mid + ox + dx, mid + oy + dy, mid + oz + dz, 1);
+                        });
+                    });
+                } else if (patternType === 'oscillator') {
+                    // 3D 対称振動子 (2x2x2 コアの周囲に衛星を持つ振動構造)
+                    const coords = [
+                        [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
+                        [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1],
+                        [-1, 0, 0], [2, 1, 1], [0, -1, 1], [1, 2, 0]
+                    ];
+                    coords.forEach(([dx, dy, dz]) => {
+                        setCell(mid + dx - 1, mid + dy - 1, mid + dz - 1, 1);
+                    });
+                } else if (patternType === 'seed') {
+                    // 中心シード (対称な3x3x3の十字・立方体シード)
+                    for (let dx = -1; dx <= 1; dx++) {
+                        for (let dy = -1; dy <= 1; dy++) {
+                            for (let dz = -1; dz <= 1; dz++) {
+                                if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 2) {
+                                    setCell(mid + dx, mid + dy, mid + dz, 1);
+                                }
+                            }
+                        }
+                    }
+                } else if (patternType === 'random_low' || patternType === 'random_med') {
+                    const density = patternType === 'random_low' ? 0.14 : 0.28;
+                    const radius = Math.floor(s * 0.36);
+                    for (let z = mid - radius; z <= mid + radius; z++) {
+                        for (let y = mid - radius; y <= mid + radius; y++) {
+                            for (let x = mid - radius; x <= mid + radius; x++) {
+                                if (Math.random() < density) {
+                                    setCell(x, y, z, 1);
+                                }
+                            }
+                        }
+                    }
+                } else if (patternType === 'clear') {
+                    // 全消去済み
+                }
+
+                updateVisuals();
+                updateStats();
+            }
+
+            // ==========================================
+            // 4. 次世代計算ステップ (3D 26近傍)
+            // ==========================================
+            function stepSimulation() {
+                const s = state.gridSize;
+                const grid = state.grid;
+                const nextGrid = state.nextGrid;
+                const ageGrid = state.ageGrid;
+                const wrap = state.wrapBoundary;
+                const birthSet = state.birthSet;
+                const survivalSet = state.survivalSet;
+                const decayMode = state.decayMode;
+
+                let alive = 0;
+
+                for (let z = 0; z < s; z++) {
+                    for (let y = 0; y < s; y++) {
+                        for (let x = 0; x < s; x++) {
+                            const idx = x + y * s + z * s * s;
+                            const currentVal = grid[idx];
+
+                            // 減衰状態(2)のセルは次に死滅(0)する
+                            if (decayMode && currentVal === 2) {
+                                nextGrid[idx] = 0;
+                                ageGrid[idx] = 0;
+                                continue;
+                            }
+
+                            // 周囲26マスの生存セル(val === 1)をカウント
+                            let neighbors = 0;
+                            for (let dz = -1; dz <= 1; dz++) {
+                                let nz = z + dz;
+                                if (nz < 0 || nz >= s) {
+                                    if (!wrap) continue;
+                                    nz = (nz + s) % s;
+                                }
+                                const zOffset = nz * s * s;
+
+                                for (let dy = -1; dy <= 1; dy++) {
+                                    let ny = y + dy;
+                                    if (ny < 0 || ny >= s) {
+                                        if (!wrap) continue;
+                                        ny = (ny + s) % s;
+                                    }
+                                    const yzOffset = zOffset + ny * s;
+
+                                    for (let dx = -1; dx <= 1; dx++) {
+                                        if (dx === 0 && dy === 0 && dz === 0) continue;
+                                        let nx = x + dx;
+                                        if (nx < 0 || nx >= s) {
+                                            if (!wrap) continue;
+                                            nx = (nx + s) % s;
+                                        }
+                                        if (grid[yzOffset + nx] === 1) {
+                                            neighbors++;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (currentVal === 1) {
+                                if (survivalSet.has(neighbors)) {
+                                    nextGrid[idx] = 1;
+                                    ageGrid[idx] = Math.min(ageGrid[idx] + 1, 255);
+                                    alive++;
+                                } else {
+                                    nextGrid[idx] = decayMode ? 2 : 0;
+                                    if (!decayMode) ageGrid[idx] = 0;
+                                }
+                            } else {
+                                if (birthSet.has(neighbors)) {
+                                    nextGrid[idx] = 1;
+                                    ageGrid[idx] = 1;
+                                    alive++;
+                                } else {
+                                    nextGrid[idx] = 0;
+                                    ageGrid[idx] = 0;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // バッファのスワップ
+                state.grid = nextGrid;
+                state.nextGrid = grid;
+                state.generation++;
+                state.aliveCount = alive;
+
+                updateVisuals();
+                updateStats();
+            }
+
+            // ==========================================
+            // 5. InstancedMesh 描画更新 & カラーリング
+            // ==========================================
+            function updateVisuals() {
+                const s = state.gridSize;
+                const half = (s - 1) / 2;
+                const maxDist = Math.sqrt(3) * half || 1;
+                const grid = state.grid;
+                const ageGrid = state.ageGrid;
+                const theme = state.colorTheme;
+
+                let instanceIdx = 0;
+                let alive = 0;
+
+                for (let z = 0; z < s; z++) {
+                    for (let y = 0; y < s; y++) {
+                        for (let x = 0; x < s; x++) {
+                            const idx = x + y * s + z * s * s;
+                            const val = grid[idx];
+                            if (val === 0) continue;
+
+                            if (val === 1) alive++;
+
+                            const px = x - half;
+                            const py = y - half;
+                            const pz = z - half;
+
+                            dummy.position.set(px, py, pz);
+                            // 減衰状態(val === 2)は少し小さく表示
+                            const scale = val === 2 ? 0.58 : 1.0;
+                            dummy.scale.set(scale, scale, scale);
+                            dummy.updateMatrix();
+                            instancedMesh.setMatrixAt(instanceIdx, dummy.matrix);
+
+                            // カラー計算
+                            if (val === 2) {
+                                // 減衰状態は落ち着いたバイオレット/アンバー
+                                colorHelper.setHSL(0.78, 0.75, 0.42);
+                            } else if (theme === 'depth') {
+                                const dist = Math.sqrt(px * px + py * py + pz * pz) / maxDist;
+                                // 中心のシアン/ブルー (0.55) から外周のマゼンタ/ゴールド (0.95 -> 0.1) へ
+                                const hue = (0.54 + dist * 0.48) % 1.0;
+                                colorHelper.setHSL(hue, 0.85, 0.56);
+                            } else if (theme === 'age') {
+                                const age = ageGrid[idx];
+                                // 新生セルは明るいゴールド/シアン、長寿セルはディープパープル/ブルー
+                                const t = Math.min((age - 1) / 14, 1.0);
+                                const hue = 0.12 + t * 0.52;
+                                colorHelper.setHSL(hue, 0.9, 0.58 - t * 0.12);
+                            } else if (theme === 'neon') {
+                                const nx = (x / s);
+                                const ny = (y / s);
+                                const hue = (0.48 + nx * 0.25 + ny * 0.2) % 1.0;
+                                colorHelper.setHSL(hue, 0.95, 0.58);
+                            } else if (theme === 'emerald') {
+                                const dist = Math.sqrt(px * px + py * py + pz * pz) / maxDist;
+                                const hue = 0.36 + dist * 0.16;
+                                colorHelper.setHSL(hue, 0.82, 0.52);
+                            }
+
+                            instancedMesh.setColorAt(instanceIdx, colorHelper);
+                            instanceIdx++;
+                        }
+                    }
+                }
+
+                state.aliveCount = alive;
+                instancedMesh.count = instanceIdx;
+                instancedMesh.instanceMatrix.needsUpdate = true;
+                if (instancedMesh.instanceColor) {
+                    instancedMesh.instanceColor.needsUpdate = true;
+                }
+            }
+
+            function updateStats() {
+                document.getElementById('stat-gen').textContent = state.generation.toLocaleString();
+                document.getElementById('stat-alive').textContent = state.aliveCount.toLocaleString();
+            }
+
+            // ==========================================
+            // 6. UI イベントバインディング
+            // ==========================================
+            const birthGridEl = document.getElementById('birth-grid');
+            const survivalGridEl = document.getElementById('survival-grid');
+            const decayCheck = document.getElementById('decay-mode-check');
+
+            // 0〜26の近傍チェックボックス生成
+            function buildNeighborCheckboxes() {
+                birthGridEl.innerHTML = '';
+                survivalGridEl.innerHTML = '';
+
+                for (let i = 0; i <= 26; i++) {
+                    const bBtn = document.createElement('button');
+                    bBtn.type = 'button';
+                    bBtn.textContent = i;
+                    bBtn.dataset.num = i;
+                    bBtn.className = 'b-num-btn text-[10px] font-mono py-1 rounded border transition cursor-pointer';
+                    bBtn.addEventListener('click', () => {
+                        if (state.birthSet.has(i)) state.birthSet.delete(i);
+                        else state.birthSet.add(i);
+                        syncCustomRuleUI();
+                    });
+                    birthGridEl.appendChild(bBtn);
+
+                    const sBtn = document.createElement('button');
+                    sBtn.type = 'button';
+                    sBtn.textContent = i;
+                    sBtn.dataset.num = i;
+                    sBtn.className = 's-num-btn text-[10px] font-mono py-1 rounded border transition cursor-pointer';
+                    sBtn.addEventListener('click', () => {
+                        if (state.survivalSet.has(i)) state.survivalSet.delete(i);
+                        else state.survivalSet.add(i);
+                        syncCustomRuleUI();
+                    });
+                    survivalGridEl.appendChild(sBtn);
+                }
+            }
+
+            function refreshNeighborButtons() {
+                document.querySelectorAll('.b-num-btn').forEach(btn => {
+                    const n = Number(btn.dataset.num);
+                    if (state.birthSet.has(n)) {
+                        btn.className = 'b-num-btn text-[10px] font-mono py-1 rounded border bg-emerald-500/30 border-emerald-400 text-emerald-200 font-bold transition cursor-pointer';
+                    } else {
+                        btn.className = 'b-num-btn text-[10px] font-mono py-1 rounded border bg-slate-900/60 border-slate-800 text-slate-500 hover:text-slate-300 transition cursor-pointer';
+                    }
+                });
+                document.querySelectorAll('.s-num-btn').forEach(btn => {
+                    const n = Number(btn.dataset.num);
+                    if (state.survivalSet.has(n)) {
+                        btn.className = 's-num-btn text-[10px] font-mono py-1 rounded border bg-sky-500/30 border-sky-400 text-sky-200 font-bold transition cursor-pointer';
+                    } else {
+                        btn.className = 's-num-btn text-[10px] font-mono py-1 rounded border bg-slate-900/60 border-slate-800 text-slate-500 hover:text-slate-300 transition cursor-pointer';
+                    }
+                });
+                decayCheck.checked = state.decayMode;
+            }
+
+            function formatRuleBadge() {
+                const bArr = Array.from(state.birthSet).sort((a, b) => a - b);
+                const sArr = Array.from(state.survivalSet).sort((a, b) => a - b);
+                const bStr = bArr.length ? bArr.join(',') : 'なし';
+                const sStr = sArr.length ? sArr.join(',') : 'なし';
+                return `B${bStr} / S${sStr}${state.decayMode ? ' (減衰)' : ''}`;
+            }
+
+            function syncCustomRuleUI() {
+                state.currentRuleKey = 'custom';
+                document.getElementById('rule-select').value = 'custom';
+                document.getElementById('rule-badge').textContent = formatRuleBadge();
+                document.getElementById('rule-desc').textContent = 'ユーザー定義のカスタム26近傍ルール';
+                refreshNeighborButtons();
+            }
+
+            function applyRulePreset(key) {
+                if (key === 'custom') {
+                    syncCustomRuleUI();
+                    document.getElementById('custom-rules-box').classList.remove('hidden');
+                    return;
+                }
+                const preset = RULE_PRESETS[key];
+                if (!preset) return;
+                state.currentRuleKey = key;
+                state.birthSet = new Set(preset.birth);
+                state.survivalSet = new Set(preset.survival);
+                state.decayMode = preset.decay;
+
+                document.getElementById('rule-select').value = key;
+                document.getElementById('rule-badge').textContent = preset.badge;
+                document.getElementById('rule-desc').textContent = preset.desc;
+                refreshNeighborButtons();
+            }
+
+            // トースト通知
+            let toastTimer = null;
+            function showToast(msg) {
+                const toast = document.getElementById('toast');
+                toast.textContent = msg;
+                toast.classList.remove('opacity-0');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    toast.classList.add('opacity-0');
+                }, 2400);
+            }
+
+            // 再生/一時停止ボタン更新
+            function updatePlayPauseUI() {
+                const iconPause = document.getElementById('icon-pause');
+                const iconPlay = document.getElementById('icon-play');
+                const text = document.getElementById('play-pause-text');
+                const btn = document.getElementById('play-pause-btn');
+
+                if (state.isRunning) {
+                    iconPause.classList.remove('hidden');
+                    iconPlay.classList.add('hidden');
+                    text.textContent = '一時停止';
+                    btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-400', 'shadow-emerald-500/25');
+                    btn.classList.add('bg-sky-500', 'hover:bg-sky-400', 'shadow-sky-500/25');
+                } else {
+                    iconPause.classList.add('hidden');
+                    iconPlay.classList.remove('hidden');
+                    text.textContent = '再生する';
+                    btn.classList.remove('bg-sky-500', 'hover:bg-sky-400', 'shadow-sky-500/25');
+                    btn.classList.add('bg-emerald-500', 'hover:bg-emerald-400', 'shadow-emerald-500/25');
+                }
+            }
+
+            // イベントリスナー登録
+            document.getElementById('play-pause-btn').addEventListener('click', () => {
+                state.isRunning = !state.isRunning;
+                updatePlayPauseUI();
+            });
+
+            document.getElementById('step-btn').addEventListener('click', () => {
+                if (state.isRunning) {
+                    state.isRunning = false;
+                    updatePlayPauseUI();
+                }
+                stepSimulation();
+            });
+
+            document.getElementById('reset-btn').addEventListener('click', () => {
+                loadPattern(state.currentPattern);
+                showToast('初期配置にリセットしました');
+            });
+
+            document.getElementById('rule-select').addEventListener('change', (e) => {
+                applyRulePreset(e.target.value);
+            });
+
+            decayCheck.addEventListener('change', (e) => {
+                state.decayMode = e.target.checked;
+                syncCustomRuleUI();
+            });
+
+            document.getElementById('toggle-custom-btn').addEventListener('click', () => {
+                const box = document.getElementById('custom-rules-box');
+                const chev = document.getElementById('custom-chevron');
+                box.classList.toggle('hidden');
+                chev.classList.toggle('rotate-180');
+            });
+
+            document.querySelectorAll('.pattern-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const pat = btn.dataset.pattern;
+                    loadPattern(pat);
+                });
+            });
+
+            document.getElementById('speed-slider').addEventListener('input', (e) => {
+                state.fps = Number(e.target.value);
+                document.getElementById('speed-label').textContent = `${state.fps} 世代/秒`;
+            });
+
+            document.getElementById('color-theme').addEventListener('change', (e) => {
+                state.colorTheme = e.target.value;
+                updateVisuals();
+            });
+
+            document.getElementById('grid-size-select').addEventListener('change', (e) => {
+                const newSize = Number(e.target.value);
+                initGridResources(newSize);
+                loadPattern(state.currentPattern);
+                showToast(`グリッドサイズを ${newSize}³ に変更しました`);
+            });
+
+            document.getElementById('boundary-toggle').addEventListener('click', () => {
+                state.wrapBoundary = !state.wrapBoundary;
+                const dot = document.getElementById('boundary-dot');
+                const txt = document.getElementById('boundary-text');
+                if (state.wrapBoundary) {
+                    dot.className = 'w-2 h-2 rounded-full bg-indigo-400';
+                    txt.textContent = '境界: ループ';
+                } else {
+                    dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                    txt.textContent = '境界: 壁で遮断';
+                }
+            });
+
+            document.getElementById('autorotate-toggle').addEventListener('click', () => {
+                state.autoRotate = !state.autoRotate;
+                controls.autoRotate = state.autoRotate;
+                const btn = document.getElementById('autorotate-toggle');
+                const dot = document.getElementById('autorotate-dot');
+                if (state.autoRotate) {
+                    btn.className = 'bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 rounded-xl py-2 px-2.5 text-[11px] font-medium text-sky-200 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                    dot.className = 'w-2 h-2 rounded-full bg-sky-400';
+                } else {
+                    btn.className = 'bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 rounded-xl py-2 px-2.5 text-[11px] font-medium text-slate-400 flex items-center justify-center gap-1.5 transition cursor-pointer';
+                    dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                }
+            });
+
+            // 右上パネルの開閉
+            const controlPanel = document.getElementById('control-panel');
+            document.getElementById('toggle-panel-btn').addEventListener('click', () => {
+                controlPanel.classList.toggle('opacity-0');
+                controlPanel.classList.toggle('pointer-events-none');
+                controlPanel.classList.toggle('translate-x-4');
+            });
+
+            // モバイル初期表示時は視界を広く保つためパネルを閉じておく
+            if (window.innerWidth < 640) {
+                controlPanel.classList.add('opacity-0', 'pointer-events-none', 'translate-x-4');
+            }
+
+            // ウィンドウリサイズ対応
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // ==========================================
+            // 7. 初期セットアップ & アニメーションループ
+            // ==========================================
+            buildNeighborCheckboxes();
+            initGridResources(state.gridSize);
+            applyRulePreset('life4555');
+            loadPattern('glider');
+
+            let lastStepTime = 0;
+            function animate(now) {
+                requestAnimationFrame(animate);
+
+                if (state.isRunning) {
+                    const interval = 1000 / state.fps;
+                    if (now - lastStepTime >= interval) {
+                        stepSimulation();
+                        lastStepTime = now;
+                    }
+                }
+
+                controls.update();
+                renderer.render(scene, camera);
+            }
+
+            requestAnimationFrame(animate);
+        });
+    </script>
+</body>
+</html>
